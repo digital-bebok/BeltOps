@@ -7,6 +7,8 @@ import zipfile
 
 import openpyxl
 
+from .lang import tr
+
 MAX_UNPACKED = 80 * 1024 * 1024
 URL = re.compile(r"https?://\S+")
 
@@ -84,7 +86,7 @@ def parse_target(s):
         a, b, extra = int(m[1]), int(m[3] or m[1]), m[5]
         kind = "time" if m[2] or m[4] else "reps"
         if a == b and m[3]:  # '10/10' = 10 na stronę
-            extra = (extra + " na stronę").strip()
+            extra = (extra + " " + tr("na stronę", "per side")).strip()
     extra = re.sub(r"^(?:powt\w*|reps?)\b\.?", "", extra.strip(" /"), flags=re.I).strip(" /")
     return {"type": kind, "lo": min(a, b) or max(a, b), "hi": max(a, b), "extra": extra, "sets": sets}
 
@@ -181,7 +183,7 @@ def unique_ids(exercises):
 
 NAMES = {"nazwa ćwiczenia", "ćwiczenie", "ćwiczenia", "exercise", "exercises", "exercise name"}
 COLUMNS = {
-    "load": {"ciężar", "obciążenie", "load", "weight", "intensywność", "intensity"},
+    "load": {"ciężar", "obciążenie", "load", "weight", "intensywność", "intensity", "effort"},
     "reps": {"powtórzenia", "powt.", "powt", "reps", "repetitions"},
     "sets": {"serie", "liczba serii", "sets"},
     "rest": {"przerwa", "przerwy", "rest"},
@@ -255,14 +257,14 @@ def parse_grid_sheet(ws, prev=None):
             v = clean(ws.cell(r0 - 1, c).value) if r0 > 1 else ""
             title = title or ("" if URL.match(v) else v)
         number = int(m[0]) if (m := re.search(r"\d+", title)) else i + 1
-        w = {"n": number, "name": title or f"Trening {i + 1}", "warmup": [], "exercises": []}
+        w = {"n": number, "name": title or f"{tr('Trening', 'Workout')} {i + 1}", "warmup": [], "exercises": []}
         # link dopisany tuż nad tabelą należy do rozgrzewki tego treningu
         for r in (r0 - 2, r0 - 3):
             if r > 0:
                 for c in range(nc, nc + 3):
                     v = str(ws.cell(r, c).value or "")
                     if URL.match(v.strip()):
-                        w["warmup"].append({"name": "Dodatkowa rozgrzewka (film)", "url": v.strip(), "note": ""})
+                        w["warmup"].append({"name": tr("Dodatkowa rozgrzewka (film)", "Extra warm-up (video)"), "url": v.strip(), "note": ""})
         for r in range(first, end):
             cell = ws.cell(r, nc)
             name = clean(cell.value)
@@ -289,11 +291,11 @@ def parse_grid_sheet(ws, prev=None):
                     "rest": parse_rest(rest),
                 })
                 if rest and not weeks[-1]["rest"]:
-                    warn.append(f"W{k + 1}: nie rozumiem przerwy „{rest}”, użyto innej z planu")
+                    warn.append(tr(f"W{k + 1}: nie rozumiem przerwy „{rest}”, użyto innej z planu", f"W{k + 1}: can't read the rest “{rest}”, used another one from the plan"))
             targets = [x for x in weeks if x["t"] and x["t"]["lo"]]
             odd = next((x for x in weeks if x["t"] and x["sets"]), None)
             if not targets and odd:  # np. 'max' przy podanych seriach: to ćwiczenie, nie rozgrzewka
-                warn.append(f"nie rozumiem powtórzeń „{odd['t']['extra']}”, przyjęto 8–12")
+                warn.append(tr(f"nie rozumiem powtórzeń „{odd['t']['extra']}”, przyjęto 8–12", f"can't read the reps “{odd['t']['extra']}”, used 8–12"))
                 odd["t"].update(lo=8, hi=12)
                 targets = [odd]
             if not targets:
@@ -307,7 +309,7 @@ def parse_grid_sheet(ws, prev=None):
                 continue
             base = targets[0]["t"]
             if not any(x["sets"] for x in weeks):
-                warn.append("trener nie wpisał liczby serii, przyjęto 3")
+                warn.append(tr("trener nie wpisał liczby serii, przyjęto 3", "the coach gave no number of sets, used 3"))
             if kilos:
                 with_kilos.append(name)
             rest_any = next((x["rest"] for x in weeks if x["rest"]), [60, 90])
@@ -315,7 +317,9 @@ def parse_grid_sheet(ws, prev=None):
             for k, x in enumerate(weeks):
                 t = x["t"] if x["t"] and x["t"]["lo"] else None
                 if t and t["type"] != base["type"]:
-                    warn.append(f"W{k + 1}: „{cell_txt(ws.cell(r, blocks[k]['reps']))}” nie pasuje do reszty, użyto celu z poprzedniego tygodnia")
+                    raw = cell_txt(ws.cell(r, blocks[k]["reps"]))
+                    warn.append(tr(f"W{k + 1}: „{raw}” nie pasuje do reszty, użyto celu z poprzedniego tygodnia",
+                                   f"W{k + 1}: “{raw}” doesn't match the other weeks, used the target from the week before"))
                     t = None
                 cur = {
                     "lo": t["lo"] if t else last["lo"] if last else base["lo"],
@@ -338,7 +342,9 @@ def parse_grid_sheet(ws, prev=None):
             unique_ids(w["exercises"])
             workouts.append(w)
     if with_kilos:
-        warnings.append(f"Kilogramy z planu nie są wczytywane, ciężar wpisujesz na treningu: {', '.join(dict.fromkeys(with_kilos))}")
+        names = ", ".join(dict.fromkeys(with_kilos))
+        warnings.append(tr(f"Kilogramy z planu nie są wczytywane, ciężar wpisujesz na treningu: {names}",
+                           f"Kilograms in the plan are not read, you enter the weight while training: {names}"))
     # numer odróżnia treningi w tygodniu, więc nie może się powtórzyć ('Góra 1' i 'Dół 1')
     if len({w["n"] for w in workouts}) < len(workouts):
         for i, w in enumerate(workouts):
@@ -359,11 +365,11 @@ def parse_old_plan(ws):
             a, b = int(m[2]), int(m[3] or m[2])
             wk = {"lo": min(a, b), "hi": max(a, b), "sets": int(m[1]), "rest": [60, 90], "rpe": None}
             ex.append({"id": f"{len(workouts) + 1}-{slug(r['name'])}", "name": r["name"], "url": None,
-                       "type": "time" if m[4] else "reps", "note": "na stronę" if a == b and m[3] else "",
+                       "type": "time" if m[4] else "reps", "note": tr("na stronę", "per side") if a == b and m[3] else "",
                        "equip": guess_equip(r["name"]), "weeks": [dict(wk) for _ in range(4)]})
         if ex:
             unique_ids(ex)
-            workouts.append({"n": len(workouts) + 1, "name": title or f"Trening {len(workouts) + 1}", "warmup": [], "exercises": ex})
+            workouts.append({"n": len(workouts) + 1, "name": title or f"{tr('Trening', 'Workout')} {len(workouts) + 1}", "warmup": [], "exercises": ex})
     return workouts
 
 
@@ -474,18 +480,21 @@ def parse_history(wb):
 
 def parse_workbook(raw):
     if raw[:4] == b"\xd0\xcf\x11\xe0":
-        raise ImportError_("To stary plik .xls albo plik z hasłem. Otwórz go w Excelu i zapisz bez hasła jako .xlsx.")
+        raise ImportError_(tr("To stary plik .xls albo plik z hasłem. Otwórz go w Excelu i zapisz bez hasła jako .xlsx.",
+                              "This is an old .xls file or has a password. Open it in Excel and save it as .xlsx without a password."))
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
-                raise ImportError_("Plik jest za duży po rozpakowaniu.")
+                raise ImportError_(tr("Plik jest za duży po rozpakowaniu.", "The file is too big once unpacked."))
             if "xl/workbook.xml" not in z.namelist():
-                raise ImportError_("To nie jest plik Excela. W Numbers albo Arkuszach Google wybierz eksport do .xlsx.")
+                raise ImportError_(tr("To nie jest plik Excela. W Numbers albo Arkuszach Google wybierz eksport do .xlsx.",
+                                      "This is not an Excel file. In Numbers or Google Sheets, export it to .xlsx."))
         wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True)
     except ImportError_:
         raise
     except Exception as e:
-        raise ImportError_("Nie da się otworzyć tego pliku. Zapisz go w Excelu jeszcze raz jako .xlsx.") from e
+        raise ImportError_(tr("Nie da się otworzyć tego pliku. Zapisz go w Excelu jeszcze raz jako .xlsx.",
+                              "This file can't be opened. Save it in Excel again as .xlsx.")) from e
     sheets, prev = [], None
     for ws in wb.worksheets:
         if ws.sheet_state != "visible":

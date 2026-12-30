@@ -9,3 +9,4 @@ __pycache__/
 /seed/*.xlsx
 /_poprzednia_wersja/
 beltops-kopia-*.json
+beltops-backup-*.json

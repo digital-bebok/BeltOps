@@ -1,5 +1,6 @@
 import io
 import json
+import re
 
 import openpyxl
 import pytest
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.exporter import build_xlsx
 from app.importer import parse_workbook
+from app.lang import LANG
 
 H = {"X-Dziennik": "1"}
 TEMPLATE = main.STATIC / "szablon-planu.xlsx"
@@ -142,3 +144,73 @@ def test_two_plans_with_the_same_name():
 def test_version_matches_in_both_files():
     js = (main.STATIC / "app.js").read_text(encoding="utf-8")
     assert js.startswith(f"const VERSION = {main.VERSION};")
+
+
+@pytest.fixture
+def english():
+    token = LANG.set("en")
+    yield
+    LANG.reset(token)
+
+
+def test_english_messages(user):
+    en = {"X-Lang": "en"}
+    assert user.post("/api/login", json={"password": "0000"}, headers=en).json()["detail"] == "Wrong PIN or password."
+    assert user.post("/api/import", files={"file": ("p.xlsx", b"abc")}, headers=en).json()["detail"].startswith("This file can't be opened")
+    # bez nagłówka, także zaraz po żądaniu angielskim, zostaje polski
+    assert user.post("/api/login", json={"password": "0000"}).json()["detail"] == "Zły PIN lub hasło."
+
+
+def test_english_template_matches_the_polish_one(user):
+    r = user.get("/plan-template.xlsx")
+    assert r.status_code == 200 and "BeltOps-plan-template.xlsx" in r.headers["content-disposition"]
+    en = user.post("/api/import", files={"file": ("p.xlsx", r.content)}, headers={"X-Lang": "en"}).json()["sheets"]
+    assert [s["name"] for s in en] == ["Example"] and en[0]["warnings"] == []
+    pl = parse_workbook(TEMPLATE.read_bytes())[1][0]
+    for a, b in zip(en[0]["workouts"], pl["workouts"], strict=True):
+        assert [(e["type"], e["equip"], e["weeks"]) for e in a["exercises"]] == [(e["type"], e["equip"], e["weeks"]) for e in b["exercises"]]
+        assert len(a["warmup"]) == len(b["warmup"])
+    assert en[0]["workouts"][0]["exercises"][2]["note"] == "per side"
+
+
+def test_english_export(english):
+    plan, docs = sample_docs()
+    rope = {"type": "inne", "date": "2026-01-08", "min": 7, "iv": {"name": "Skakanka", "w": 45, "sets": [45, 45]}}
+    raw = build_xlsx([*docs, ("i", "activity", rope)])
+    wb = openpyxl.load_workbook(io.BytesIO(raw))
+    assert wb.sheetnames == ["Results Przykład", "Plan Przykład", "Progress", "Sets", "Activities and calories", "Weight"]
+    assert wb["Results Przykład"]["B1"].value == "Week 1, 7 Jan (last of 2)"
+    assert "Jump rope, intervals 2 × 45 s" in [r[1] for r in wb["Activities and calories"].iter_rows(values_only=True)]
+    # plan wgrany po polsku wraca z angielskiego pliku taki sam, tylko „na stronę” jest po angielsku
+    sheets = parse_workbook(raw)[1]
+    assert [s["name"] for s in sheets] == ["Przykład"] and sheets[0]["warnings"] == []
+    want = json.loads(json.dumps(plan["workouts"], ensure_ascii=False).replace('"note": "na stronę"', '"note": "per side"'))
+    assert sheets[0]["workouts"] == want
+
+
+def test_app_is_translated():
+    """Polski tekst w app.js poza tr(), komentarzami i listami danych to brakujące tłumaczenie."""
+    js = (main.STATIC / "app.js").read_text(encoding="utf-8")
+    js = re.sub(r"(?m)(^|\s)//.*$|/\*.*?\*/", "", js)
+    js = "\n".join(x for x in js.split("\n") if not x.startswith(("const SAY", "const STAGES", "  : [[4,", "const STORED", "const key ")))
+    js = re.sub(r"plural\([^()]*(\([^()]*\))?[^()]*, '[^']*', '[^']*', '[^']*', '[a-zA-Z ]+', '[a-zA-Z ]+'\)", "", js)
+    out, i = [], 0
+    while i < len(js):
+        if js.startswith("tr(", i) and not js[i - 1].isalnum():
+            depth, quote, i = 0, None, i + 2
+            while True:
+                c = js[i]
+                if quote:
+                    quote = None if c == quote else quote
+                elif c in "'\"":
+                    quote = c
+                elif c in "()":
+                    depth += 1 if c == "(" else -1
+                i += 1
+                if not depth:
+                    break
+            continue
+        out.append(js[i])
+        i += 1
+    rest = "".join(out).replace("'Interwały'", "").replace("'Wiosła'", "").replace("shown('na stronę')", "").replace("Dad0ąęłó", "")
+    assert re.findall(r"[^\n]{0,30}[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ][^\n]{0,30}", rest) == []

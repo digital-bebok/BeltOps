@@ -3,7 +3,8 @@
 A training log for lifting, BJJ and boxing that lives on your iPhone home screen and stores its data on your own computer.
 Your coach writes the plan in Excel, you train with the phone, and your coach gets the results back in Excel.
 
-The app itself is in Polish. A full user guide is in [docs/INSTRUKCJA.md](docs/INSTRUKCJA.md) (Polish), and the Excel format is described in [docs/EXCEL.md](docs/EXCEL.md).
+The app is in English and Polish. It starts in your phone's language, and you can switch on the login screen or in **Plan**.
+Read the full user guide in [English](docs/GUIDE.md) or [Polish](docs/INSTRUKCJA.md). The Excel format is described in [docs/EXCEL.md](docs/EXCEL.md).
 
 ![Today, a set in progress, the cabin and the plan preview](docs/screens.png)
 
@@ -15,6 +16,7 @@ The app itself is in Polish. A full user guide is in [docs/INSTRUKCJA.md](docs/I
 - **Any time, any order.** No fixed training days. BJJ, boxing and interval sessions start with one tap or are logged afterwards.
 - **Works offline.** Everything is saved on the phone first and synced when the computer is reachable.
 - **Motivation.** Every workout adds one log to a cabin, and breaks never take anything away.
+- **English and Polish**, including the Excel template and the export.
 - **Export to Excel** with results, progress and a plan sheet the coach can edit and you can upload again.
 
 ## Quick start
@@ -28,9 +30,9 @@ docker compose up -d --build
 ```
 
 1. Open <http://localhost:8420> and set a 4-digit PIN. Do this before you connect the phone.
-2. Tap **Nie mam planu, pobierz szablon** to get the Excel template, or **Wgraj plan** if you already have a plan.
-3. Check the preview and tap **Użyj tego planu**.
-4. Enter your body weight in **Postępy**. Calorie estimates use it.
+2. Tap **No plan yet, get the template** to get the Excel template, or **Upload plan** if you already have a plan.
+3. Check the preview and tap **Use this plan**.
+4. Enter your body weight in **Progress**. Calorie estimates use it.
 
 ### On the iPhone
 
@@ -60,7 +62,7 @@ curl -s localhost:8420/api/me
 
 ## Backups
 
-- In the app: **Plan**, **Pobierz kopię danych**. Restore with **Przywróć z kopii**.
+- In the app: **Plan**, **Download a data backup**. Restore with **Restore from backup**.
 - The server keeps 14 daily copies. Copy them out with `docker compose cp dad:/data/kopie ./kopie`.
 - Forgotten PIN: `docker compose exec dad python -m app.reset_password`.
 
@@ -77,8 +79,8 @@ curl -s localhost:8420/api/me
 | Problem | Try |
 |---|---|
 | The phone cannot open the app | Check that Tailscale is on in both places and Docker Desktop is running |
-| The phone shows an old version | Close and reopen the app, or tap **Wczytaj nową wersję** at the bottom of **Plan** |
-| "Nie znaleziono planu" when uploading | Compare the column headings with the template, see [docs/EXCEL.md](docs/EXCEL.md) |
+| The phone shows an old version | Close and reopen the app, or tap **Load the new version** at the bottom of **Plan** |
+| "No plan found" when uploading | Compare the column headings with the template, see [docs/EXCEL.md](docs/EXCEL.md) |
 | Port 8420 is in use | Change the first number in `ports`, for example `127.0.0.1:8421:8420` |
 | Anything else | `docker compose logs --tail 50` |
 
@@ -90,9 +92,10 @@ FastAPI and SQLite on the server, plain JavaScript in the browser, no build step
 app/main.py       server: login, sync, import, export, daily copies
 app/importer.py   reads plans from Excel
 app/exporter.py   writes the coach's Excel
+app/lang.py       language of the current request
 app/planxlsx.py   plan sheet layout shared by the template and the export
 app/static/       the app (PWA)
-tools/            builds the Excel template
+tools/            builds the Excel templates
 tests/            server, import and export tests
 ```
 
@@ -104,6 +107,8 @@ DATA_DIR=./data SEED_FILE=./seed/plan.xlsx uvicorn app.main:app --reload --port 
 ```
 
 After a change in `app/static/`, raise the version in two places: `C` in `sw.js` and `VERSION` in `app.js`. A test checks that they match.
+
+Texts stand in the code side by side: `tr('Zapisz', 'Save')`. In `app.js` the language is chosen when the app starts, and it goes to the server in the `X-Lang` header. A test looks for Polish text without a translation. Names saved with workouts (such as `Skakanka`) stay Polish in the data and are translated when shown.
 
 Every entry is a JSON document with a kind (`plan`, `session`, `activity`, `weight`, `settings`, `history`). When two devices change the same entry, the newer change wins.
 

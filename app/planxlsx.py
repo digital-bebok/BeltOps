@@ -4,6 +4,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from .lang import tr
+
 FONT = "Arial"
 
 
@@ -13,24 +15,35 @@ def fill(color):
 
 DARK, MID, SOFT, INPUT = fill("26352A"), fill("DDE3D6"), fill("F1F3EC"), fill("FFF9E3")
 LINE, THICK = Side(style="thin", color="C3CABB"), Side(style="medium", color="26352A")
-EQUIP = {"bb": "Sztanga", "db": "Hantle", "kb": "Kettlebell", "bw": "Masa ciała", "other": "Maszyna, inne"}
 FIRST = 4  # kolumny: A kontrola, B nazwa, C sprzęt, od D tygodnie po cztery kolumny
-HEADS = ("Ciężar", "Powtórzenia", "Serie", "Przerwa")
+
+
+def heads():
+    return tr(("Ciężar", "Powtórzenia", "Serie", "Przerwa"), ("Intensity", "Reps", "Sets", "Rest"))
+
+
+def equipment():
+    """Bez przecinków, bo w Excelu rozdzielają pozycje listy."""
+    return tr({"bb": "Sztanga", "db": "Hantle", "kb": "Kettlebell", "bw": "Masa ciała", "other": "Maszyna"},
+              {"bb": "Barbell", "db": "Dumbbells", "kb": "Kettlebell", "bw": "Bodyweight", "other": "Machine"})
 
 
 def check_formula(r, a, b, weeks):
     """Podpowiedź w kolumnie A: OK, Rozgrzewka albo co poprawić."""
+    no_name, twice, no_reps, warmup, fix_reps, no_sets, fix_rest, only_rpe = tr(
+        ("Brak nazwy", "Nazwa się powtarza", "Brak powtórzeń", "Rozgrzewka", "Popraw powtórzenia", "Wpisz serie", "Popraw przerwę", "Tu wpisz tylko RPE"),
+        ("Name missing", "Name used twice", "Reps missing", "Warm-up", "Fix the reps", "Enter sets", "Fix the rest", "Only RPE goes here"))
     ws = [[f"{L(FIRST + 4 * k + j)}{r}" for j in range(4)] for k in range(weeks)]
     last = L(FIRST - 1 + 4 * weeks)
     bad = ",".join(f'AND({w[1]}<>"",ISERROR(VALUE(LEFT(TRIM({w[1]}),1))))' for w in ws)
     rest = ",".join(f'AND({w[3]}<>"",ISERROR(VALUE(LEFT(TRIM({w[3]}),1))))' for w in ws)
     load = ",".join(f'AND({w[0]}<>"",ISNUMBER(VALUE(LEFT(TRIM({w[0]}),1))))' for w in ws)
     reps, sets = ",".join(w[1] for w in ws), ",".join(w[2] for w in ws)
-    return (f'=IF(TRIM(B{r})="",IF(COUNTA(D{r}:{last}{r})>0,"Brak nazwy",""),'
-            f'IF(COUNTIF(B${a}:B${b},B{r})>1,"Nazwa się powtarza",'
-            f'IF(COUNTA({reps})=0,IF(COUNTA({sets})>0,"Brak powtórzeń","Rozgrzewka"),'
-            f'IF(OR({bad}),"Popraw powtórzenia",IF(COUNTA({sets})=0,"Wpisz serie",'
-            f'IF(OR({rest}),"Popraw przerwę",IF(OR({load}),"Tu wpisz tylko RPE","OK")))))))')
+    return (f'=IF(TRIM(B{r})="",IF(COUNTA(D{r}:{last}{r})>0,"{no_name}",""),'
+            f'IF(COUNTIF(B${a}:B${b},B{r})>1,"{twice}",'
+            f'IF(COUNTA({reps})=0,IF(COUNTA({sets})>0,"{no_reps}","{warmup}"),'
+            f'IF(OR({bad}),"{fix_reps}",IF(COUNTA({sets})=0,"{no_sets}",'
+            f'IF(OR({rest}),"{fix_rest}",IF(OR({load}),"{only_rpe}","OK")))))))')
 
 
 def write_plan(ws, workouts, weeks=4, rows=12, blocks=None, check=False):
@@ -45,14 +58,13 @@ def write_plan(ws, workouts, weeks=4, rows=12, blocks=None, check=False):
             ws.column_dimensions[L(FIRST + 4 * k + j)].width = w
     rpe = DataValidation(type="list", formula1='"RPE 6,RPE 7,RPE 8,RPE 9,RPE 10"', allow_blank=True, showErrorMessage=False)
     sets = DataValidation(type="whole", operator="between", formula1="1", formula2="15", allow_blank=True,
-                          showErrorMessage=True, errorTitle="Serie", error="Wpisz samą liczbę od 1 do 15.")
-    # przecinek rozdziela pozycje listy, dlatego tu „Maszyna”, a czytany jest początek słowa
-    equip = DataValidation(type="list", formula1='"Sztanga,Hantle,Kettlebell,Masa ciała,Maszyna"', allow_blank=True, showErrorMessage=False)
+                          showErrorMessage=True, errorTitle=tr("Serie", "Sets"), error=tr("Wpisz samą liczbę od 1 do 15.", "Enter just a number from 1 to 15."))
+    equip = DataValidation(type="list", formula1=f'"{",".join(equipment().values())}"', allow_blank=True, showErrorMessage=False)
     for v in (rpe, sets, equip):
         ws.add_data_validation(v)
     r = 1
     for i in range(max(len(workouts), blocks or 0)):
-        title, items = workouts[i] if i < len(workouts) else (f"Trening {i + 1}", [])
+        title, items = workouts[i] if i < len(workouts) else (f"{tr('Trening', 'Workout')} {i + 1}", [])
         n = max(rows, len(items) + (2 if not check else 0))
         # tytuł stoi tuż nad nagłówkiem, poza kolumną z nazwami
         ws.cell(r, 1, title)
@@ -62,14 +74,14 @@ def write_plan(ws, workouts, weeks=4, rows=12, blocks=None, check=False):
         ws.row_dimensions[r].height = 26
         h = r + 1
         if check:
-            ws.cell(h, 1, "Kontrola")
-        ws.cell(h, 2, "Nazwa ćwiczenia")
-        ws.cell(h, 3, "Sprzęt")
+            ws.cell(h, 1, tr("Kontrola", "Check"))
+        ws.cell(h, 2, tr("Nazwa ćwiczenia", "Exercise"))
+        ws.cell(h, 3, tr("Sprzęt", "Equipment"))
         for k in range(weeks):
             c = FIRST + 4 * k
-            ws.cell(h, c, f"Tydzień {k + 1}")
+            ws.cell(h, c, f"{tr('Tydzień', 'Week')} {k + 1}")
             ws.merge_cells(start_row=h, end_row=h, start_column=c, end_column=c + 3)
-            for j, t in enumerate(HEADS):
+            for j, t in enumerate(heads()):
                 ws.cell(h + 1, c + j, t)
         for rr in (h, h + 1):
             for c in range(1, last + 1):
@@ -85,7 +97,7 @@ def write_plan(ws, workouts, weeks=4, rows=12, blocks=None, check=False):
             if row:
                 name, eq, vals, url = row
                 ws.cell(rr, 2, name)
-                ws.cell(rr, 3, (EQUIP.get(eq) or "").split(",")[0] or None)
+                ws.cell(rr, 3, equipment().get(eq))
                 if url:
                     ws.cell(rr, 2).hyperlink = url
                 for k, week in enumerate(vals):
@@ -112,7 +124,7 @@ def write_plan(ws, workouts, weeks=4, rows=12, blocks=None, check=False):
         equip.add(f"C{a}:C{b}")
         if check:
             ws.conditional_formatting.add(f"A{a}:A{b}", FormulaRule(
-                formula=[f'AND(A{a}<>"",A{a}<>"OK",A{a}<>"Rozgrzewka")'],
+                formula=[f'AND(A{a}<>"",A{a}<>"OK",A{a}<>"{tr("Rozgrzewka", "Warm-up")}")'],
                 font=Font(bold=True, color="FFFFFF"), fill=PatternFill("solid", bgColor="A4523A")))
         r = b + 2
     ws.freeze_panes = "C1"
