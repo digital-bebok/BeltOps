@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .exporter import build_xlsx
 from .importer import ImportError_, parse_history, parse_workbook
+from .lang import LANG, tr
 
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 SEED = Path(os.environ.get("SEED_FILE", "/srv/seed/plan.xlsx"))
@@ -148,11 +149,12 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 
 @app.middleware("http")
 async def guard(req: Request, call_next):
+    LANG.set("en" if req.headers.get("x-lang") == "en" else "pl")
     if req.method not in ("GET", "HEAD") and req.headers.get("x-dziennik") != "1":
-        return JSONResponse({"detail": "Nieprawidłowe żądanie."}, 403)
+        return JSONResponse({"detail": tr("Nieprawidłowe żądanie.", "Invalid request.")}, 403)
     size = req.headers.get("content-length", "0")
     if not size.isdigit() or int(size) > MAX_BODY:
-        return JSONResponse({"detail": "Plik jest za duży."}, 413)
+        return JSONResponse({"detail": tr("Plik jest za duży.", "The file is too big.")}, 413)
     res = await call_next(req)
     res.headers["X-Content-Type-Options"] = "nosniff"
     res.headers["X-Frame-Options"] = "DENY"
@@ -177,7 +179,7 @@ def logged_in(req):
 
 def need_login(req):
     if not logged_in(req):
-        raise HTTPException(401, "Zaloguj się.")
+        raise HTTPException(401, tr("Zaloguj się.", "Log in."))
 
 
 def start_session(req, res):
@@ -194,13 +196,13 @@ async def body(req, limit=8 * 1024 * 1024):
     async for part in req.stream():
         buf += part
         if len(buf) > limit:
-            raise HTTPException(413, "Za dużo danych naraz.")
+            raise HTTPException(413, tr("Za dużo danych naraz.", "Too much data at once."))
     try:
         d = json.loads(buf, parse_constant=lambda _: 1 / 0)  # NaN i Infinity zepsułyby odpowiedzi
         assert isinstance(d, dict)
         return d
     except Exception:
-        raise HTTPException(400, "Nieprawidłowe dane.") from None
+        raise HTTPException(400, tr("Nieprawidłowe dane.", "Invalid data.")) from None
 
 
 @app.get("/api/me")
@@ -216,11 +218,11 @@ def me(req: Request):
 async def setup(req: Request, res: Response):
     pw = str((await body(req)).get("password", ""))
     if not PIN.fullmatch(pw):
-        raise HTTPException(400, "PIN musi mieć 4 cyfry.")
+        raise HTTPException(400, tr("PIN musi mieć 4 cyfry.", "The PIN must have 4 digits."))
     h = await run_in_threadpool(hash_password, pw)
     with lock:
         if meta("password"):
-            raise HTTPException(409, "PIN jest już ustawiony.")
+            raise HTTPException(409, tr("PIN jest już ustawiony.", "The PIN is already set."))
         set_meta("password", h)
         set_meta("pin", 1)
     start_session(req, res)
@@ -234,14 +236,14 @@ async def verify(pw):
         stored = meta("password")
         wait = float(meta("login_until", 0)) - time.time()
         if wait > 0:
-            raise HTTPException(429, f"Za dużo prób. Spróbuj za {int(wait // 60) + 1} min.")
+            raise HTTPException(429, tr(f"Za dużo prób. Spróbuj za {int(wait // 60) + 1} min.", f"Too many tries. Try again in {int(wait // 60) + 1} min."))
         # próba liczy się przed sprawdzeniem, żeby równoległe żądania nie omijały limitu
         fails = int(meta("login_fails", 0)) + 1
         set_meta("login_fails", fails)
         if fails >= 5:
             set_meta("login_until", time.time() + min(3600, 60 * 2 ** (fails - 5)))
     if not stored or not await run_in_threadpool(check_password, pw, stored):
-        raise HTTPException(403, "Zły PIN lub hasło.")
+        raise HTTPException(403, tr("Zły PIN lub hasło.", "Wrong PIN or password."))
     with lock:
         set_meta("login_fails", 0)
         set_meta("login_until", 0)
@@ -260,7 +262,7 @@ async def change_pin(req: Request, res: Response):
     d = await body(req)
     new = str(d.get("new", ""))
     if not PIN.fullmatch(new):
-        raise HTTPException(400, "Nowy PIN musi mieć 4 cyfry.")
+        raise HTTPException(400, tr("Nowy PIN musi mieć 4 cyfry.", "The new PIN must have 4 digits."))
     await verify(str(d.get("old", "")))
     h = await run_in_threadpool(hash_password, new)
     with lock:
@@ -285,11 +287,11 @@ async def sync(req: Request):
     d = await body(req)
     changes, since = d.get("changes", []), d.get("since", 0)
     if not isinstance(changes, list) or len(changes) > 2000 or not isinstance(since, int) or not 0 <= since < BIG:
-        raise HTTPException(400, "Nieprawidłowe dane.")
+        raise HTTPException(400, tr("Nieprawidłowe dane.", "Invalid data."))
     for c in changes:
         if not (isinstance(c, dict) and isinstance(c.get("id"), str) and 0 < len(c["id"]) <= 80 and c.get("kind") in KINDS
                 and type(c.get("updated")) is int and 0 <= c["updated"] < BIG and isinstance(c.get("data"), dict)):
-            raise HTTPException(400, "Nieprawidłowy wpis.")
+            raise HTTPException(400, tr("Nieprawidłowy wpis.", "Invalid entry."))
     with lock:
         db.execute("BEGIN")
         try:
@@ -322,13 +324,15 @@ async def import_plan(req: Request, file: UploadFile = File(...)):
     need_login(req)
     raw = await file.read(15 * 1024 * 1024 + 1)
     if len(raw) > 15 * 1024 * 1024:
-        raise HTTPException(413, "Plik jest większy niż 15 MB.")
+        raise HTTPException(413, tr("Plik jest większy niż 15 MB.", "The file is bigger than 15 MB."))
     try:
         _, sheets = await run_in_threadpool(parse_workbook, raw)
     except ImportError_ as e:
         raise HTTPException(400, str(e)) from None
     if not sheets:
-        raise HTTPException(400, "Nie znaleziono planu. Potrzebne są kolumny: Nazwa ćwiczenia, Ciężar, Powtórzenia, Serie, Przerwa. Najprościej użyć szablonu z zakładki Plan.")
+        raise HTTPException(400, tr(
+            "Nie znaleziono planu. Potrzebne są kolumny: Nazwa ćwiczenia, Ciężar, Powtórzenia, Serie, Przerwa. Najprościej użyć szablonu z zakładki Plan.",
+            "No plan found. It needs these columns: Exercise, Intensity, Reps, Sets, Rest. The easiest way is the template from the Plan tab."))
     return {"sheets": sheets}
 
 
@@ -345,6 +349,11 @@ def export(req: Request):
 @app.get("/szablon-planu.xlsx")
 def template():
     return FileResponse(STATIC / "szablon-planu.xlsx", media_type=XLSX, filename="BeltOps-szablon-planu.xlsx")
+
+
+@app.get("/plan-template.xlsx")
+def template_en():
+    return FileResponse(STATIC / "plan-template.xlsx", media_type=XLSX, filename="BeltOps-plan-template.xlsx")
 
 
 @app.get("/healthz")

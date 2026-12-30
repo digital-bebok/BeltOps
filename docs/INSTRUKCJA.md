@@ -1,5 +1,7 @@
 # BeltOps: instrukcja
 
+[English version](GUIDE.md)
+
 Dziennik treningowy na iPhone'a. Działa na Twoim komputerze w jednym kontenerze Dockera, a w telefonie jest ikoną na ekranie początkowym.
 Opis Excela krok po kroku jest też w samym szablonie: zakładka Plan, „Pobierz szablon planu”.
 
@@ -100,6 +102,12 @@ Zakładka Plan, „Pobierz Excel dla trenera”. Arkusze:
 - **Plan**: bieżący plan w układzie szablonu. Trener może go poprawić, a Ty wgrasz ten sam plik z powrotem.
 - **Postępy**: pierwszy, najlepszy i ostatni wynik w każdym ćwiczeniu.
 - **Serie**, **Aktywności i kalorie**, **Waga**: pełne listy z filtrami.
+
+## Język
+
+Aplikacja jest po polsku i po angielsku. Zmienisz to w zakładce Plan, „English version”, albo na ekranie logowania.
+Wybór dotyczy tylko tego telefonu. W wybranym języku są też szablon, Excel dla trenera i komunikaty.
+Nazwy ćwiczeń i Twoje uwagi zostają takie, jak je wpisano.
 
 ## Kalorie
 

@@ -7,11 +7,15 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter as L
 
+from .lang import shown, tr
 from .planxlsx import write_plan
 
 HEAD, BAND = PatternFill("solid", fgColor="DDE3D6"), PatternFill("solid", fgColor="F1F3EC")
 BOLD = Font(bold=True)
-NAMES = {"bjj": "BJJ", "boks": "Boks", "inne": "Inne"}
+
+
+def kind_name(k):
+    return {"bjj": "BJJ", "boks": tr("Boks", "Boxing")}.get(k) or tr("Inne", "Other")
 
 
 def text(v):
@@ -36,8 +40,14 @@ def day(s):
         return s
 
 
+def short(s):
+    """'2026-01-07' -> '07.01', a po angielsku '7 Jan', bo tam kolejność liczb bywa różna."""
+    months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    return tr(f"{s[8:]}.{s[5:7]}", f"{int(s[8:])} {months[int(s[5:7]) - 1]}")
+
+
 def number(x):
-    return str(x).replace(".", ",")
+    return str(x).replace(".", tr(",", "."))
 
 
 def comma(xs):
@@ -51,7 +61,7 @@ def table(ws, heads, rows, widths):
         ws.column_dimensions[L(i + 1)].width = w
     for r, row in enumerate(rows, 2):
         for c, v in enumerate(row, 1):
-            put(ws, r, c, v).alignment = Alignment(vertical="top", wrap_text=heads[c - 1] == "Uwagi")
+            put(ws, r, c, v).alignment = Alignment(vertical="top", wrap_text=heads[c - 1] in ("Uwagi", "Notes"))
     ws.freeze_panes = "A2"
     if rows:
         ws.auto_filter.ref = f"A1:{L(len(heads))}{len(rows) + 1}"
@@ -88,10 +98,10 @@ def results_sheet(ws, plan, mine):
             c, ss = 2 + 4 * k, by_week.get(k + 1, [])
             when = ""
             if ss:
-                when = f", {ss[-1]['date'][8:]}.{ss[-1]['date'][5:7]}" + (f" (ostatni z {len(ss)})" if len(ss) > 1 else "")
-            put(ws, r, c, f"Tydzień {k + 1}{when}").font = BOLD
+                when = f", {short(ss[-1]['date'])}" + (tr(f" (ostatni z {len(ss)})", f" (last of {len(ss)})") if len(ss) > 1 else "")
+            put(ws, r, c, f"{tr('Tydzień', 'Week')} {k + 1}{when}").font = BOLD
         r += 1
-        for c, h in enumerate(["Ćwiczenie"] + ["Wykonane, kg", "Powtórzenia", "Serie", "RPE"] * weeks, 1):
+        for c, h in enumerate(tr(["Ćwiczenie"], ["Exercise"]) + tr(["Wykonane, kg", "Powtórzenia", "Serie", "RPE"], ["Done, kg", "Reps", "Sets", "RPE"]) * weeks, 1):
             x = put(ws, r, c, h)
             x.font, x.fill = BOLD, HEAD
         r += 1
@@ -116,13 +126,13 @@ def results_sheet(ws, plan, mine):
                 if e["name"] != name:  # w tym tygodniu zamienione na inne
                     put(ws, r, c, f"{e['name']}: {comma(kg)}")
             r += 1
-        for label, get in (("Skakanka", rope_sets), ("Uwagi", lambda s: s.get("note"))):
+        for label, get in ((shown("Skakanka"), rope_sets), (tr("Uwagi", "Notes"), lambda s: s.get("note"))):
             if not any(get(s) for s in last.values()):
                 continue
             put(ws, r, 1, label).fill = BAND
             for wk, s in last.items():
                 v, c = get(s), 2 + 4 * (wk - 1)
-                if v and label == "Skakanka":
+                if v and get is rope_sets:
                     put(ws, r, c + 1, comma([f"{x}s" for x in v]))
                     put(ws, r, c + 2, len(v))
                 elif v:
@@ -149,7 +159,7 @@ def plan_rows(plan):
                 reps = f"{t['lo']}{unit}" if t["lo"] == t["hi"] else f"{t['lo']}/{t['hi']}{unit}"
                 lo, hi = t["rest"]
                 weeks.append([f"RPE {number(t['rpe'])}" if t.get("rpe") else None,
-                              text(f"{reps} {e.get('note') or ''}".strip()), t["sets"], f"{lo}s" if lo == hi else f"{lo}/{hi}s"])
+                              text(f"{reps} {shown(e.get('note')) or ''}".strip()), t["sets"], f"{lo}s" if lo == hi else f"{lo}/{hi}s"])
             items.append((text(e["name"]), e.get("equip"), weeks, e.get("url")))
         out.append((text(w["name"]), items))
     return out
@@ -160,7 +170,7 @@ def set_rows(sessions):
         head = [day(s["date"]), s.get("planName"), s.get("week"), s.get("wname")]
         boot, sauna = s.get("boot") or {}, s.get("sauna") or {}
         if boot.get("sec"):
-            yield head + [f"Rozruch: {boot.get('kind')}", 1, None, None, boot["sec"], None]
+            yield head + [f"{tr('Rozruch', 'Cardio')}: {shown(boot.get('kind'))}", 1, None, None, boot["sec"], None]
         for e in s["ex"]:
             for i, x in enumerate(e.get("sets") or []):
                 if x.get("done"):
@@ -168,7 +178,7 @@ def set_rows(sessions):
                     yield head + [e["name"], i + 1, x.get("w") or 0, None if t else x.get("r"), x.get("r") if t else None, e.get("rpe")]
         for i, x in enumerate((s.get("rope") or {}).get("sets") or []):
             if x:
-                yield head + ["Skakanka", i + 1, None, None, x, None]
+                yield head + [shown("Skakanka"), i + 1, None, None, x, None]
         if sauna.get("sec"):
             yield head + ["Sauna", 1, None, None, sauna["sec"], None]
 
@@ -196,9 +206,9 @@ def activity_rows(docs, sessions):
     rows = [[day(s["date"]), s.get("wname"), s.get("min"), (s.get("kcal") or 0) + (s.get("kcalRope") or 0), s.get("note")] for s in sessions]
     for _, k, d in docs:
         if k == "activity" and d.get("min"):
-            kind, iv = NAMES.get(d.get("type"), "Inne"), d.get("iv")
+            kind, iv = kind_name(d.get("type")), d.get("iv")
             if iv:
-                kind = f"{iv['name']}, interwały {sum(1 for x in iv['sets'] if x)} × {iv['w']} s"
+                kind = f"{shown(iv['name'])}, {tr('interwały', 'intervals')} {sum(1 for x in iv['sets'] if x)} × {iv['w']} s"
             rows.append([day(d["date"]), kind, d["min"], (d.get("kcal") or 0) + (d.get("kcalRope") or 0), d.get("note")])
     return sorted(rows, key=lambda x: str(x[0]))
 
@@ -212,18 +222,23 @@ def build_xlsx(docs):
     # bieżący plan pierwszy, żeby trener nie musiał szukać
     for pid, plan in sorted(plans.items(), key=lambda x: x[0] != active):
         if mine := [s for s in sessions if s.get("planId") == pid]:
-            results_sheet(wb.create_sheet(sheet_name(wb, f"Wyniki {plan['name']}")), plan, mine)
+            results_sheet(wb.create_sheet(sheet_name(wb, f"{tr('Wyniki', 'Results')} {plan['name']}")), plan, mine)
     if active in plans:
         plan = plans[active]
         weeks = max(len(e["weeks"]) for w in plan["workouts"] for e in w["exercises"])
         write_plan(wb.create_sheet(sheet_name(wb, f"Plan {plan['name']}")), plan_rows(plan), weeks=weeks, rows=8)
-    table(wb.create_sheet("Postępy"), ["Ćwiczenie", "Treningi", "Pierwszy raz", "Najlepsza seria", "Kiedy najlepsza", "Ostatnio", "Kiedy ostatnio"],
+    table(wb.create_sheet(tr("Postępy", "Progress")),
+          tr(["Ćwiczenie", "Treningi", "Pierwszy raz", "Najlepsza seria", "Kiedy najlepsza", "Ostatnio", "Kiedy ostatnio"],
+             ["Exercise", "Workouts", "First time", "Best set", "Date of best", "Latest", "Date of latest"]),
           list(best_rows(sessions)), [36, 10, 16, 16, 16, 16, 16])
-    table(wb.create_sheet("Serie"), ["Data", "Plan", "Tydzień", "Trening", "Ćwiczenie", "Seria", "Ciężar (kg)", "Powtórzenia", "Czas (s)", "RPE"],
+    table(wb.create_sheet(tr("Serie", "Sets")),
+          tr(["Data", "Plan", "Tydzień", "Trening", "Ćwiczenie", "Seria", "Ciężar (kg)", "Powtórzenia", "Czas (s)", "RPE"],
+             ["Date", "Plan", "Week", "Workout", "Exercise", "Set", "Weight (kg)", "Reps", "Time (s)", "RPE"]),
           list(set_rows(sessions)), [12, 12, 9, 14, 36, 7, 12, 13, 10, 6])
-    table(wb.create_sheet("Aktywności i kalorie"), ["Data", "Rodzaj", "Czas (min)", "Kalorie (szac.)", "Uwagi"],
+    table(wb.create_sheet(tr("Aktywności i kalorie", "Activities and calories")),
+          tr(["Data", "Rodzaj", "Czas (min)", "Kalorie (szac.)", "Uwagi"], ["Date", "Type", "Time (min)", "Calories (est.)", "Notes"]),
           activity_rows(docs, sessions), [12, 30, 11, 15, 50])
-    table(wb.create_sheet("Waga"), ["Data", "Waga (kg)"],
+    table(wb.create_sheet(tr("Waga", "Weight")), tr(["Data", "Waga (kg)"], ["Date", "Weight (kg)"]),
           sorted(([day(d["date"]), d.get("kg")] for _, k, d in docs if k == "weight"), key=lambda x: str(x[0])), [12, 11])
     out = io.BytesIO()
     wb.save(out)

@@ -1,7 +1,7 @@
 // Aplikacja otwiera się z pamięci telefonu, a nową wersję pobiera w tle.
 // Nazwa pamięci zostaje „dad-N”: po niej serwer poznaje wersję, a telefon starą pamięć.
 // Po każdej zmianie w static/ podnieś liczbę tutaj i VERSION w app.js. Serwer podaje ją w /api/me.
-const C = 'dad-10';
+const C = 'dad-11';
 const FILES = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icon-180.png', '/icon-192.png', '/beton.jpg', '/archivo-latin.woff2', '/archivo-latin-ext.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(x => new Request(x, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
