@@ -1,0 +1,15 @@
+# „dad” to dawna nazwa aplikacji. Nie zmieniaj jej: po nazwach projektu, usługi i wolumenu Docker znajduje zapisane treningi.
+name: dad
+services:
+  dad:
+    build: .
+    restart: unless-stopped
+    # Tylko ten komputer. Na telefon wystawia go Tailscale (patrz README).
+    ports: ["127.0.0.1:8420:8420"]
+    volumes: ["dane:/data"]
+    environment:
+      TZ: Europe/Warsaw
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  dane:

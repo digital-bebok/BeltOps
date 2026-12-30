@@ -1,0 +1,14 @@
+__pycache__
+**/__pycache__
+*.pyc
+.git
+.venv
+.pytest_cache
+.env
+README.md
+docs
+tests
+tools
+data
+kopie
+_poprzednia_wersja
